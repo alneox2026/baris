@@ -1,0 +1,23 @@
+steps:
+  - name: gcr.io/google.com/cloudsdktool/google-cloud-cli:stable
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends python3-venv
+
+          python3 -m venv /tmp/bootstrap
+          /tmp/bootstrap/bin/pip install --no-cache-dir uv
+
+          export UV_TOOL_BIN_DIR=/tmp/cli-bin
+          /tmp/bootstrap/bin/uv tool install \
+            --python 3.12 \
+            "google-agents-cli==1.18.1"
+
+          /tmp/cli-bin/agents-cli deploy \
+            --project "$PROJECT_ID" \
+            --region us-central1 \
+            --no-confirm-project
+
+timeout: 3600s
