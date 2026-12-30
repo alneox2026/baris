@@ -1,23 +1,84 @@
+# Cloud Build configuration for deploying an agents-cli ADK agent to Cloud Run.
+# Reusable across agents: copy to repo root and adjust only the `substitutions`
+# block below. Matches baris1.md verbatim, builds the Docker image once (no
+# nested Cloud Build from `--source .`), and skips Python/uv/agents-cli bootstrap.
 steps:
-  - name: gcr.io/google.com/cloudsdktool/google-cloud-cli:stable
+  # 1. Build and push the container image once to Artifact Registry.
+  - name: gcr.io/cloud-builders/docker
+    id: build-and-push
     entrypoint: bash
     args:
       - -ceu
       - |
-          apt-get update -qq
-          apt-get install -y -qq --no-install-recommends python3-venv
+        IMAGE="${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE_NAME}:$SHORT_SHA"
+        docker build -t "$$IMAGE" .
+        docker push "$$IMAGE"
 
-          python3 -m venv /tmp/bootstrap
-          /tmp/bootstrap/bin/pip install --no-cache-dir uv
+  # 2. Deploy the prebuilt image directly so every spec setting (request-based
+  #    billing, public access, gen2, startup CPU boost, 1Gi, 0-20 scaling,
+  #    Agent Identity) applies verbatim on every push.
+  - name: gcr.io/cloud-builders/gcloud
+    id: deploy-cloud-run
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        IMAGE="${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE_NAME}:$SHORT_SHA"
 
-          export UV_TOOL_BIN_DIR=/tmp/cli-bin
-          /tmp/bootstrap/bin/uv tool install \
-            --python 3.12 \
-            "google-agents-cli==1.18.1"
+        ENV_VARS="APP_URL=https://${_SERVICE_NAME}-$PROJECT_NUMBER.${_REGION}.run.app,AGENT_VERSION=$SHORT_SHA,ADK_CAPTURE_MESSAGE_CONTENT_IN_SPANS=false,GOOGLE_GENAI_USE_ENTERPRISE=true,GOOGLE_CLOUD_PROJECT=$PROJECT_ID,GOOGLE_CLOUD_LOCATION=${_MODEL_LOCATION},GOOGLE_CLOUD_AGENT_ENGINE_LOCATION=${_REGION},AGENT_ENGINE_SESSION_NAME=${_SERVICE_NAME},USE_IN_MEMORY_SESSION=false"
 
-          /tmp/cli-bin/agents-cli deploy \
-            --project "$PROJECT_ID" \
-            --region us-central1 \
-            --no-confirm-project
+        if [[ -n "${_EXTRA_ENV_VARS}" ]]; then
+          ENV_VARS="$$ENV_VARS,${_EXTRA_ENV_VARS}"
+        fi
 
-timeout: 3600s
+        DEPLOY_ARGS=(
+          beta run deploy "${_SERVICE_NAME}"
+          --project="$PROJECT_ID"
+          --region="${_REGION}"
+          --image="$$IMAGE"
+          --execution-environment=gen2
+          --cpu="${_CPU}"
+          --memory="${_MEMORY}"
+          --cpu-throttling
+          --cpu-boost
+          --min-instances="${_MIN_INSTANCES}"
+          --max-instances="${_MAX_INSTANCES}"
+          --concurrency="${_CONCURRENCY}"
+          --timeout="${_TIMEOUT}"
+          --port=8080
+          --session-affinity
+          --allow-unauthenticated
+          --functional-type=agent
+          --identity-type=agent-identity
+          --update-labels="created-by=agents-cli"
+          --update-env-vars="$$ENV_VARS"
+        )
+
+        if [[ -n "${_SECRETS}" ]]; then
+          DEPLOY_ARGS+=(--update-secrets="${_SECRETS}")
+        fi
+
+        gcloud "$${DEPLOY_ARGS[@]}"
+
+substitutions:
+  _SERVICE_NAME: baris1
+  _REGION: us-central1
+  _AR_REPO: baris1-repo
+  _CPU: "1"
+  _MEMORY: 1Gi
+  _MIN_INSTANCES: "0"
+  _MAX_INSTANCES: "20"
+  _CONCURRENCY: "8"
+  _TIMEOUT: "300"
+  _MODEL_LOCATION: global
+  # Comma-separated ENV=SECRET:VERSION pairs from Secret Manager.
+  # Leave empty ("") for agents that do not require external API keys (e.g., Gemini-only).
+  _SECRETS: "OPENAI_API_KEY=OPENAI_API_KEY:1"
+  # Optional agent-specific comma-separated KEY=VALUE env vars (no spaces/commas inside values).
+  _EXTRA_ENV_VARS: "MAIN_MODEL=gpt-6-luna,SEARCH_MODEL=gemini-3.8-flash,SEARCH_LOCATION=global,THINKING_LEVEL=low,MAX_SEARCH_CALLS_PER_TURN=3"
+
+options:
+  # Required for user-managed Cloud Build service accounts without a custom logs bucket.
+  logging: CLOUD_LOGGING_ONLY
+
+timeout: 1200s
