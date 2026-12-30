@@ -73,7 +73,7 @@ substitutions:
   _MODEL_LOCATION: global
   # Comma-separated ENV=SECRET:VERSION pairs from Secret Manager.
   # Leave empty ("") for agents that do not require external API keys (e.g., Gemini-only).
-  _SECRETS: "OPENAI_API_KEY=OPENAI_API_KEY:1"
+  _SECRETS: "OPENAI_API_KEY=openai-api-key:1"
   # Optional agent-specific comma-separated KEY=VALUE env vars (no spaces/commas inside values).
   _EXTRA_ENV_VARS: "MAIN_MODEL=gpt-6-luna,SEARCH_MODEL=gemini-3.8-flash,SEARCH_LOCATION=global,THINKING_LEVEL=low,MAX_SEARCH_CALLS_PER_TURN=3"
 
