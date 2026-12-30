@@ -60,7 +60,7 @@ _PARENT_ROUTING_BLOCK = f"""Web search rules:
 - Only rewrite when needed to resolve pronouns or missing context from the conversation (e.g., replacing "it" or "their pricing" with the exact subject from earlier turns).
 - Never add guessed model names, version numbers, years, dates, or `site:` filters from memory.
 - Call `{SEARCH_TOOL_NAME}` once per distinct query—do not re-call it with the same question to double-check unfamiliar names; call again only if a different required fact is missing.
-- Never fabricate citations, dates, or search results."""
+- Never fabricate citations, dates, or search results!"""
 
 
 def _is_env_true(name: str) -> bool:
